@@ -32,7 +32,17 @@ rows() {
 # The right panel for one task: facts, then the description.
 preview() {
   local id="$1" file="$cache/$1.json"
-  [ -s "$file" ] || rex do clickup_show id="$id" >"$file" 2>"$file.err" || { cat "$file.err"; rm -f "$file"; return; }
+  if [ ! -s "$file" ]; then
+    # Not fetched yet: show a placeholder at once and fetch in the background.
+    # When done, the fetch tells fzf (through --listen) to draw the preview again.
+    printf '\n  \033[32m░▒▓\033[1;92m█\033[0;32m fetching %s\033[0m\n' "$id"
+    if mkdir "$file.lock" 2>/dev/null; then
+      ( rex do clickup_show id="$id" >"$file.tmp" 2>"$file.err" && mv "$file.tmp" "$file"
+        rmdir "$file.lock"
+        [ -n "$FZF_PORT" ] && curl -s -XPOST "localhost:$FZF_PORT" -d refresh-preview ) >/dev/null 2>&1 &
+    fi
+    return
+  fi
   local width="${FZF_PREVIEW_COLUMNS:-80}"
   jq -r --arg B "$BOLD" --arg R "$R" --arg DIM "$DIM" '
     $B + .id + "  " + .title + $R, "",
@@ -73,7 +83,7 @@ splash() {
     else stage="ACCESS GRANTED"; fi
     hex=$(printf '%04x:%04x:%04x:%04x' $RANDOM $RANDOM $RANDOM $RANDOM)
     printf '\033[H\n'
-    printf '  %s┌─[ %sCLICKUP // UPLINK%s%s ]%s\n' "$G" "$H" "$R" "$G" "$R"
+    printf '  %s┌─[ %sCLICKUP%s%s ]%s\n' "$G" "$H" "$R" "$G" "$R"
     printf '  %s│%s %starget%s  api.clickup.com\n' "$G" "$R" "$D" "$G$R"
     printf '  %s│%s %sstage %s  %s%-34s%s\n' "$G" "$R" "$D" "$G$R" "$H" "$stage" "$R"
     printf '  %s│%s %strace %s  %s%s%s\n' "$G" "$R" "$D" "$G$R" "$D" "$hex" "$R"
@@ -95,7 +105,7 @@ case "$first" in
   *) echo "$first"; read -rn1; exit 1 ;;
 esac
 
-fzf --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --info=inline-right \
+fzf --listen --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --info=inline-right \
   --border=rounded --border-label=" rex-clickup " --border-label-pos=center --prompt="  " --pointer="❯" --gutter=" " \
   --color="border:8,label:6:bold,pointer:6,prompt:6,hl:3,hl+:3,bg+:236,info:8,header:8,gutter:-1" \
   --header=$'enter wide · ctrl-o browser · ctrl-s start · ctrl-r reload · esc close\n' \
