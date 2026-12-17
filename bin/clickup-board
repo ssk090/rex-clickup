@@ -54,8 +54,41 @@ for tool in fzf jq rex; do
   command -v "$tool" >/dev/null || { echo "clickup-board needs $tool on PATH"; read -rn1; exit 1; }
 done
 
-echo "Loading ClickUp tasks..." >&2
-first=$(rows)
+# A loading screen while the tasks are fetched. The bar is time based, since
+# ClickUp reports no progress: it slows down toward 95 and jumps to 100 on done.
+splash() {
+  local pid=$1 tick=0 pct stage w=44 f i bar hex
+  local G=$(c 32) H=$(c '1;92') D=$(c '2;32')
+  printf '\033[?25l\033[2J'
+  trap 'printf "\033[?25h"' RETURN
+  while :; do
+    kill -0 "$pid" 2>/dev/null && alive=1 || alive=0
+    if [ "$alive" = 1 ]; then pct=$((95 - 95 * 100 / (100 + tick * 3))); else pct=100; fi
+    f=$((w * pct / 100)); bar=""
+    for ((i = 0; i < w; i++)); do [ $i -lt $f ] && bar+="█" || bar+="░"; done
+    if   [ $pct -lt 15 ]; then stage="authenticating token"
+    elif [ $pct -lt 35 ]; then stage="resolving workspace"
+    elif [ $pct -lt 60 ]; then stage="crawling spaces, folders, lists"
+    elif [ $pct -lt 99 ]; then stage="decrypting tickets"
+    else stage="ACCESS GRANTED"; fi
+    hex=$(printf '%04x:%04x:%04x:%04x' $RANDOM $RANDOM $RANDOM $RANDOM)
+    printf '\033[H\n'
+    printf '  %s┌─[ %sCLICKUP // UPLINK%s%s ]%s\n' "$G" "$H" "$R" "$G" "$R"
+    printf '  %s│%s %starget%s  api.clickup.com\n' "$G" "$R" "$D" "$G$R"
+    printf '  %s│%s %sstage %s  %s%-34s%s\n' "$G" "$R" "$D" "$G$R" "$H" "$stage" "$R"
+    printf '  %s│%s %strace %s  %s%s%s\n' "$G" "$R" "$D" "$G$R" "$D" "$hex" "$R"
+    printf '  %s└─▶ [%s%s%s] %3d%%%s\n' "$G" "$H" "$bar" "$G" "$pct" "$R"
+    [ "$alive" = 0 ] && { sleep 0.5; break; }
+    tick=$((tick + 1)); sleep 0.1
+  done
+  printf '\033[2J\033[H'
+}
+
+tmp=$(mktemp)
+rows >"$tmp" &
+splash $!
+wait
+first=$(<"$tmp"); rm -f "$tmp"
 case "$first" in
   "") echo "No open tasks."; read -rn1; exit 0 ;;
   *$'\t'*) ;;
@@ -63,7 +96,7 @@ case "$first" in
 esac
 
 fzf --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --info=inline-right \
-  --border=rounded --border-label=" ClickUp " --prompt="  " --pointer="❯" --gutter=" " \
+  --border=rounded --border-label=" rex-clickup " --border-label-pos=center --prompt="  " --pointer="❯" --gutter=" " \
   --color="border:8,label:6:bold,pointer:6,prompt:6,hl:3,hl+:3,bg+:236,info:8,header:8,gutter:-1" \
   --header=$'enter wide · ctrl-o browser · ctrl-s start · ctrl-r reload · esc close\n' \
   --preview="'$self' --preview {1}" --preview-window="right,50%,border-left,wrap" \
