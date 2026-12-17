@@ -14,7 +14,9 @@ mkdir -p "$cache"
 chmod 700 "$cache"
 # fzf --listen takes commands, including execute, from anyone who can reach
 # its port. The key makes it accept only this script and its children.
-export FZF_API_KEY="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+# fzf hides the key from its children, so they read it from a file only this user can open.
+export FZF_API_KEY="${FZF_API_KEY:-$(head -c 24 /dev/urandom | base64 | tr -d '/+=')}"
+[ -n "$FZF_PORT" ] || printf %s "$FZF_API_KEY" >"$cache/.key"
 
 c() { printf '\033[%sm' "$1"; }
 R=$(c 0); DIM=$(c 2); BOLD=$(c 1)
@@ -45,7 +47,7 @@ fetch() {
   local id="$1"
   mkdir "$cache/$id.lock" 2>/dev/null || return
   : >"$cache/$id.anim"; rm -f "$cache/$id.r"
-  tick() { [ -n "$FZF_PORT" ] && curl -s -XPOST -H "x-api-key: $FZF_API_KEY" "localhost:$FZF_PORT" -d refresh-preview >/dev/null 2>&1; }
+  tick() { [ -n "$FZF_PORT" ] && curl -s -XPOST -H "x-api-key: $(cat "$cache/.key" 2>/dev/null)" "localhost:$FZF_PORT" -d refresh-preview >/dev/null 2>&1; }
   (
     n=0
     while [ ! -e "$cache/$id.json" ] && [ $n -lt 200 ]; do sleep 0.08; tick; n=$((n + 1)); done
