@@ -6,7 +6,7 @@ Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www
 | --- | --- | --- |
 | ClickUp: Set API Key | `clickup_setup` | Asks for your personal API token, checks it with ClickUp, and stores it in the macOS Keychain. |
 | ClickUp: Start a Task | `clickup_start` | Lists the tasks assigned to you that are not done. Tick one or several. Each one moves to In Progress and gets its own window. |
-| ClickUp: Browse All Tasks | `clickup_browse` | Lists every space / folder / list in the workspace (type to filter), plus "Everything". Pick one, then tick tasks from it, whoever they are assigned to. Each gets its own window. |
+| ClickUp: Browse All Tasks | `clickup_browse` | Lists every open task in every space, whoever it is assigned to, newest first. Each row shows the task, its space / list, status and assignee. Type to filter, tick several, each gets its own window. |
 | ClickUp: Change a Task's Status | `clickup_status` | Pick one of your tasks, then one of its list's statuses. The task moves when you pick. |
 | ClickUp: Open a Task in the Browser | `clickup_open` | Lists the same tasks and opens the one you pick on clickup.com. |
 

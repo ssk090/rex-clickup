@@ -515,22 +515,11 @@ local function define_actions()
   rex.action{
     name        = "clickup_browse",
     title       = "ClickUp: Browse All Tasks",
-    description = "Pick a space / folder / list (or everything), then its open tasks, whoever they are assigned to. Each pick gets its own window.",
+    description = "Lists every open task in every space, whoever it is assigned to. Each pick gets its own window.",
     category    = "ClickUp",
     keywords    = "clickup task ticket space list all browse",
     run         = function(ctx)
-      local lists = M.lists()
-      local items = { { id = "all", title = "Everything", subtitle = "every open task in every space", icon = "globe" } }
-      for _, l in ipairs(lists) do items[#items + 1] = { id = l.id, title = l.path, icon = "folder" } end
-      local scope = rex.ui.pick{ title = "Which list?", placeholder = "Filter spaces, folders and lists", items = items }
-      if scope == nil then return end
-
-      local chosen
-      if scope == "all" then
-        chosen = choose("ClickUp tasks in every space", true, M.tasks(true), space_names())
-      else
-        chosen = choose("ClickUp tasks", true, M.list_tasks(scope))
-      end
+      local chosen = choose("ClickUp tasks in every space", true, M.tasks(true), space_names())
       if not chosen then return end
 
       local opened = {}
