@@ -535,6 +535,18 @@ local function define_actions()
     end,
   }
 
+  -- One task's details, for the board to show in its own pane.
+  rex.action{
+    name        = "clickup_show",
+    title       = "ClickUp: Show a Task (data)",
+    description = "A task's fields and description, as data for the terminal board.",
+    category    = "ClickUp",
+    args        = { id = "string" },
+    run         = function(ctx, args)
+      return M.task(args.id)
+    end,
+  }
+
   rex.action{
     name        = "clickup_browse",
     title       = "ClickUp: Browse All Tasks",
