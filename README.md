@@ -1,4 +1,5 @@
 # ClickUp for Rex
+<img width="1915" height="1194" alt="image" src="https://github.com/user-attachments/assets/939ca581-e657-454f-bbf0-7cd90d5555bc" />
 
 ![The rex-clickup board: the ticket list on the left, the selected ticket on the right](docs/board.png)
 
