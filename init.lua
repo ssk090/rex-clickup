@@ -215,7 +215,15 @@ function M.task(id)
   local path = "/task/" .. id .. "?include_markdown_description=true"
   -- shortcut: a dash means a custom id, which assumes plain ids never have one.
   if id:find("-", 1, true) then path = path .. "&custom_task_ids=true&team_id=" .. team_id() end
-  return task_from(request(path))
+  local ok, reply = pcall(request, path)
+  -- ClickUp answers an unknown id with "Team not authorized" or "Task not found".
+  if not ok then
+    if tostring(reply):find("not authorized") or tostring(reply):find("not found") then
+      fail("there is no task " .. id .. " that you can read")
+    end
+    error(reply, 0)
+  end
+  return task_from(reply)
 end
 
 --- Moves a task that is still open to its list's In Progress status: the one
