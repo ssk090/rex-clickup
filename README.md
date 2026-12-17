@@ -1,6 +1,8 @@
 # ClickUp for Rex
 <img width="1915" height="1194" alt="image" src="https://github.com/user-attachments/assets/939ca581-e657-454f-bbf0-7cd90d5555bc" />
 
+<img width="1897" height="2055" alt="image" src="https://github.com/user-attachments/assets/af86278e-266a-473d-99fc-ecdf93df6f4f" />
+
 Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www.superlogical.com/rex) command palette. The task moves to In Progress and a window opens for it, named after it.
 
 | In the command palette | Action | What it does |
