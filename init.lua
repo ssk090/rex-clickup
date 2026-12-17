@@ -414,9 +414,9 @@ function M.save_key(key)
     stdin = 'add-generic-password -U -a "' .. (os.getenv("USER") or "clickup") .. '" -s ' .. KEYCHAIN_ITEM .. ' -w "' .. safe .. '"\n',
     timeout = 15,
   })
-  if not r or not r.ok or trim(r.stderr):find("rror") then
-    fail("could not save the key in the Keychain. " .. trim(r and r.stderr or err))
-  end
+  -- security exits non-zero on failure, such as a locked Keychain.
+  if not r then fail("could not run security: " .. tostring(err)) end
+  if not r.ok then fail("could not save the key in the Keychain. " .. trim(r.stderr)) end
 
   held, me, workspace = nil, nil, nil
   return user.username or user.email or "your account"
