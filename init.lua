@@ -303,6 +303,8 @@ end
 
 --- One task, by its id, such as "86abc123" or a custom id such as "ENG-12".
 function M.task(id)
+  -- The id goes into a URL path, so anything but an id's own characters is refused.
+  if not id:match("^[%w%-_]+$") then fail(id .. " is not a task id") end
   local path = "/task/" .. id .. "?include_markdown_description=true"
   -- shortcut: a dash means a custom id, which assumes plain ids never have one.
   if id:find("-", 1, true) then path = path .. "&custom_task_ids=true&team_id=" .. team_id() end
