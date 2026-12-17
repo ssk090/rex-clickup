@@ -1,41 +1,75 @@
 #!/usr/bin/env bash
-# The ClickUp task list for the Rex terminal pane. Run by "ClickUp: Browse All Tasks".
-#   enter    show the task here, in this pane (q goes back to the list)
-#   ctrl-o   open the marked tasks on clickup.com (tab marks several)
-#   ctrl-s   start them: each moves to In Progress and gets a window
-#   ctrl-r   reload the list
-#   esc      close
+# The ClickUp board for the Rex terminal pane. Run by "ClickUp: Browse All Tasks".
+# A list on the left, the selected task on the right.
+#   type     filter by id, title or status
+#   up/down  move (the task on the right follows)
+#   enter    make the task panel wide, again to make it narrow
+#   shift-up/down  scroll the task panel
+#   ctrl-o   open on clickup.com      ctrl-s  start (In Progress + a window)
+#   ctrl-r   reload                   esc     close
+self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+cache="${TMPDIR:-/tmp}/clickup-board-$USER"
+mkdir -p "$cache"
+
+c() { printf '\033[%sm' "$1"; }
+R=$(c 0); DIM=$(c 2); BOLD=$(c 1)
+
+# One row per task: the id (hidden), then the colored text.
+rows() {
+  rex do clickup_list 2>&1 | jq -r --arg R "$R" --arg DIM "$DIM" '
+    def col: if .state_type == "open" then "\u001b[90m"
+      elif (.state | test("test|review|qa"; "i")) then "\u001b[35m"
+      elif (.state | test("prod|deploy|release"; "i")) then "\u001b[32m"
+      elif (.state | test("dev|progress|doing"; "i")) then "\u001b[33m"
+      else "\u001b[36m" end;
+    def pri: if .priority == "urgent" then "\u001b[31m▲\u001b[0m" elif .priority == "high" then "\u001b[33m▲\u001b[0m"
+      elif .priority == "normal" then "\u001b[34m▪\u001b[0m" else " " end;
+    .tasks[] | [ .id,
+      ("\u001b[1m" + (.id | .[0:9] | . + (" " * (9 - length))) + $R + pri + " " +
+       (.title | .[0:34] | . + (" " * (34 - length))) + "  " + col + "● " + (.state | .[0:14]) + $R) ] | join("\t")' 2>&1
+}
+
+# The right panel for one task: facts, then the description.
+preview() {
+  local id="$1" file="$cache/$1.json"
+  [ -s "$file" ] || rex do clickup_show id="$id" >"$file" 2>"$file.err" || { cat "$file.err"; rm -f "$file"; return; }
+  local width="${FZF_PREVIEW_COLUMNS:-80}"
+  jq -r --arg B "$BOLD" --arg R "$R" --arg DIM "$DIM" '
+    $B + .id + "  " + .title + $R, "",
+    $DIM + "status    " + $R + .state,
+    $DIM + "priority  " + $R + (if .priority == "" then "none" else .priority end),
+    $DIM + "assignee  " + $R + (if .assignees == "" then "unassigned" else .assignees end),
+    $DIM + "list      " + $R + .list_name,
+    $DIM + "updated   " + $R + .updated,
+    $DIM + "link      " + $R + .url, ""' "$file"
+  jq -r '.description // ""' "$file" | fold -s -w "$((width - 2))" | sed 's/^/  /'
+}
+
+case "$1" in
+  --rows) rows; exit ;;
+  --preview) preview "$2"; exit ;;
+esac
+
 for tool in fzf jq rex; do
   command -v "$tool" >/dev/null || { echo "clickup-board needs $tool on PATH"; read -rn1; exit 1; }
 done
 
-load() {
-  echo "Loading ClickUp tasks..." >&2
-  json=$(rex do clickup_list 2>&1) || { echo "$json"; read -rn1; exit 1; }
-  rows=$(jq -r '.tasks[] | [.id, .title, .where, .state, .assignees] | @tsv' <<<"$json")
-  [ -n "$rows" ] || { echo "No open tasks."; read -rn1; exit 0; }
-}
+echo "Loading ClickUp tasks..." >&2
+first=$(rows)
+case "$first" in
+  "") echo "No open tasks."; read -rn1; exit 0 ;;
+  *$'\t'*) ;;
+  *) echo "$first"; read -rn1; exit 1 ;;
+esac
 
-load
-while true; do
-  out=$(fzf --multi --delimiter=$'\t' --expect=ctrl-o,ctrl-s,ctrl-r --reverse --no-sort \
-    --header="enter show | tab mark | ctrl-o browser | ctrl-s start | ctrl-r reload | esc close" \
-    --preview='printf "%s\n" {1} {2} "" {3} "" "status: "{4} "assignee: "{5}' --preview-window=down,5,wrap \
-    <<<"$rows") || exit 0
-  key=$(head -n1 <<<"$out")
-  ids=$(tail -n +2 <<<"$out" | cut -f1)
-  case "$key" in
-    ctrl-r) load; continue ;;
-    ctrl-o) action=clickup_open ;;
-    ctrl-s) action=clickup_start ;;
-    *)
-      # Enter: the first marked task is shown here, with its description.
-      id=$(head -n1 <<<"$ids")
-      rex do clickup_show id="$id" 2>&1 | jq -r '
-        "\(.id)  \(.title)", "", "status:   \(.state)", "priority: \(.priority)",
-        "assignee: \(.assignees)", "list:     \(.list_name)", "link:     \(.url)", "", .description' 2>/dev/null \
-        | fold -s -w "${COLUMNS:-80}" | less -R
-      continue ;;
-  esac
-  for id in $ids; do rex do "$action" id="$id" >/dev/null || read -rn1 -p "failed: $id"; done
-done
+fzf --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --info=inline-right \
+  --border=rounded --border-label=" ClickUp " --prompt="  " --pointer="❯" --gutter=" " \
+  --color="border:8,label:6:bold,pointer:6,prompt:6,hl:3,hl+:3,bg+:236,info:8,header:8,gutter:-1" \
+  --header=$'enter wide · ctrl-o browser · ctrl-s start · ctrl-r reload · esc close\n' \
+  --preview="'$self' --preview {1}" --preview-window="right,50%,border-left,wrap" \
+  --bind="enter:change-preview-window(99%|50%)" \
+  --bind="shift-down:preview-half-page-down,shift-up:preview-half-page-up" \
+  --bind="ctrl-o:execute-silent(rex do clickup_open id={1})+change-header(opened {1} on clickup.com)" \
+  --bind="ctrl-s:execute-silent(rex do clickup_start id={1})+change-header(started {1}, window opened)" \
+  --bind="ctrl-r:reload('$self' --rows)+change-header(reloaded)" \
+  < <(printf '%s\n' "$first")

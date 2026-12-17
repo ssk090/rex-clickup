@@ -529,7 +529,7 @@ local function define_actions()
       local out = {}
       for _, t in ipairs(M.tasks(true)) do
         local where = (spaces[t.space] or "") .. (t.list_name ~= "" and (" / " .. t.list_name) or "")
-        out[#out + 1] = { id = t.id, title = t.title, where = where, state = t.state, assignees = t.assignees, url = t.url }
+        out[#out + 1] = { id = t.id, title = t.title, where = where, state = t.state, state_type = t.state_type, priority = t.priority, assignees = t.assignees, url = t.url }
       end
       return { tasks = out }
     end,
