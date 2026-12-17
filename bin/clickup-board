@@ -29,35 +29,32 @@ rows() {
        (.title | .[0:34] | . + (" " * (34 - length))) + "  " + col + "● " + (.state | .[0:14]) + $R) ] | join("\t")' 2>&1
 }
 
-# The right panel for one task: facts, then the description.
+# The right panel for one task: clickup-preview.py draws it, and starts the fetch.
 preview() {
-  local id="$1" file="$cache/$1.json"
-  if [ ! -s "$file" ]; then
-    # Not fetched yet: show a placeholder at once and fetch in the background.
-    # When done, the fetch tells fzf (through --listen) to draw the preview again.
-    printf '\n  \033[32m░▒▓\033[1;92m█\033[0;32m fetching %s\033[0m\n' "$id"
-    if mkdir "$file.lock" 2>/dev/null; then
-      ( rex do clickup_show id="$id" >"$file.tmp" 2>"$file.err" && mv "$file.tmp" "$file"
-        rmdir "$file.lock"
-        [ -n "$FZF_PORT" ] && curl -s -XPOST "localhost:$FZF_PORT" -d refresh-preview ) >/dev/null 2>&1 &
-    fi
-    return
-  fi
-  local width="${FZF_PREVIEW_COLUMNS:-80}"
-  jq -r --arg B "$BOLD" --arg R "$R" --arg DIM "$DIM" '
-    $B + .id + "  " + .title + $R, "",
-    $DIM + "status    " + $R + .state,
-    $DIM + "priority  " + $R + (if .priority == "" then "none" else .priority end),
-    $DIM + "assignee  " + $R + (if .assignees == "" then "unassigned" else .assignees end),
-    $DIM + "list      " + $R + .list_name,
-    $DIM + "updated   " + $R + .updated,
-    $DIM + "link      " + $R + .url, ""' "$file"
-  jq -r '.description // ""' "$file" | fold -s -w "$((width - 2))" | sed 's/^/  /'
+  python3 "$(dirname "$self")/clickup-preview.py" "$1" "$cache" "${FZF_PREVIEW_COLUMNS:-80}" "$self"
+}
+
+# Fetches one task, and asks fzf to redraw its panel every 80 ms while it
+# loads and for 14 frames after, which is what makes the text unscramble.
+fetch() {
+  local id="$1"
+  mkdir "$cache/$id.lock" 2>/dev/null || return
+  : >"$cache/$id.anim"; rm -f "$cache/$id.r"
+  tick() { [ -n "$FZF_PORT" ] && curl -s -XPOST "localhost:$FZF_PORT" -d refresh-preview >/dev/null 2>&1; }
+  (
+    n=0
+    while [ ! -e "$cache/$id.json" ] && [ $n -lt 200 ]; do sleep 0.08; tick; n=$((n + 1)); done
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 0.08; tick; done
+  ) &
+  rex do clickup_show id="$id" >"$cache/$id.tmp" 2>"$cache/$id.err" && mv "$cache/$id.tmp" "$cache/$id.json"
+  wait
+  rmdir "$cache/$id.lock"
 }
 
 case "$1" in
   --rows) rows; exit ;;
   --preview) preview "$2"; exit ;;
+  --fetch) fetch "$2"; exit ;;
 esac
 
 for tool in fzf jq rex; do
