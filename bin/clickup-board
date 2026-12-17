@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The ClickUp task list for the Rex terminal pane. Run by "ClickUp: Browse All Tasks".
+#   enter    open the marked tasks on clickup.com (tab marks several)
+#   ctrl-s   start them instead: each moves to In Progress and gets a window
+#   ctrl-r   reload the list
+#   esc      close
+for tool in fzf jq rex; do
+  command -v "$tool" >/dev/null || { echo "clickup-board needs $tool on PATH"; read -rn1; exit 1; }
+done
+
+load() {
+  echo "Loading ClickUp tasks..." >&2
+  json=$(rex do clickup_list 2>&1) || { echo "$json"; read -rn1; exit 1; }
+  rows=$(jq -r '.tasks[] | [.id, .title, .where, .state, .assignees] | @tsv' <<<"$json")
+  [ -n "$rows" ] || { echo "No open tasks."; read -rn1; exit 0; }
+}
+
+load
+while true; do
+  out=$(fzf --multi --delimiter=$'\t' --expect=ctrl-s,ctrl-r --reverse --no-sort \
+    --header="enter browser | tab mark | ctrl-s start | ctrl-r reload | esc close" \
+    --preview='printf "%s\n" {1} {2} "" {3} "" "status: "{4} "assignee: "{5}' --preview-window=down,5,wrap \
+    <<<"$rows") || exit 0
+  key=$(head -n1 <<<"$out")
+  ids=$(tail -n +2 <<<"$out" | cut -f1)
+  case "$key" in
+    ctrl-r) load; continue ;;
+    ctrl-s) action=clickup_start ;;
+    *)      action=clickup_open ;;
+  esac
+  for id in $ids; do rex do "$action" id="$id" >/dev/null || read -rn1 -p "failed: $id"; done
+done

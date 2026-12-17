@@ -465,6 +465,12 @@ local function choose(title, multiple, tasks, spaces)
   return chosen
 end
 
+-- The board script that sits beside this file.
+local function board_script()
+  local here = debug and debug.getinfo and debug.getinfo(1, "S").source:match("^@(.*)/init%.lua$")
+  return (here or (os.getenv("HOME") .. "/.config/rex/plugins/clickup")) .. "/bin/clickup-board"
+end
+
 local function define_actions()
   rex.action{
     name        = "clickup_setup",
@@ -512,12 +518,51 @@ local function define_actions()
     end,
   }
 
+  -- What the board in the terminal pane reads. Not meant for the palette.
+  rex.action{
+    name        = "clickup_list",
+    title       = "ClickUp: List All Tasks (data)",
+    description = "Every open task in every space, as data for the terminal board.",
+    category    = "ClickUp",
+    run         = function()
+      local spaces = space_names()
+      local out = {}
+      for _, t in ipairs(M.tasks(true)) do
+        local where = (spaces[t.space] or "") .. (t.list_name ~= "" and (" / " .. t.list_name) or "")
+        out[#out + 1] = { id = t.id, title = t.title, where = where, state = t.state, assignees = t.assignees, url = t.url }
+      end
+      return { tasks = out }
+    end,
+  }
+
   rex.action{
     name        = "clickup_browse",
     title       = "ClickUp: Browse All Tasks",
-    description = "Lists every open task in every space, whoever it is assigned to. Each pick gets its own window.",
+    description = "Opens the list of every open task in every space in a side pane of the terminal.",
     category    = "ClickUp",
-    keywords    = "clickup task ticket space list all browse",
+    keywords    = "clickup task ticket space list all browse board",
+    run         = function(ctx)
+      local split, err = rex.session.new_split{
+        session_id = ctx and ctx.session_id,
+        direction = "horizontal",
+        side = "after",
+        focus = true,
+        layout = rex.layout.block{
+          flavor = SHELL,
+          options = { initial_input = quote(board_script()) .. "\n" },
+        },
+      }
+      if err ~= nil then fail("could not open the side pane. " .. tostring(err)) end
+      return { opened = "board" }
+    end,
+  }
+
+  rex.action{
+    name        = "clickup_palette",
+    title       = "ClickUp: Browse All Tasks (Palette)",
+    description = "The same list in the command palette. Each pick gets its own window.",
+    category    = "ClickUp",
+    keywords    = "clickup task ticket palette",
     run         = function(ctx)
       local chosen = choose("ClickUp tasks in every space", true, M.tasks(true), space_names())
       if not chosen then return end
