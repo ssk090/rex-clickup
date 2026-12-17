@@ -118,5 +118,5 @@ fzf --listen --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --
   --bind="shift-down:preview-half-page-down,shift-up:preview-half-page-up" \
   --bind="ctrl-o:execute-silent(rex do clickup_open id={1})+change-header(opened {1} on clickup.com)" \
   --bind="ctrl-s:execute-silent(rex do clickup_start id={1})+change-header(started {1}, window opened)" \
-  --bind="ctrl-r:reload('$self' --rows)+change-header(reloaded)" \
+  --bind="ctrl-r:execute-silent(rm -f '$cache'/*.json '$cache'/*.r '$cache'/*.anim)+reload('$self' --rows)+change-header(reloaded)" \
   < <(printf '%s\n' "$first")

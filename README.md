@@ -1,8 +1,6 @@
 # ClickUp for Rex
 <img width="1915" height="1194" alt="image" src="https://github.com/user-attachments/assets/939ca581-e657-454f-bbf0-7cd90d5555bc" />
 
-![The rex-clickup board: the ticket list on the left, the selected ticket on the right](docs/board.png)
-
 Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www.superlogical.com/rex) command palette. The task moves to In Progress and a window opens for it, named after it.
 
 | In the command palette | Action | What it does |
@@ -137,7 +135,7 @@ Browse sends its requests in parallel through `bash` and `curl`, because ClickUp
 
 ## Test
 
-`luajit test.lua` runs the logic against a mocked `rex`, with no network.
+`luajit test.lua` runs the Lua logic and `./test.sh` the board scripts, each against a mocked `rex`, with no network.
 
 ## License
 
