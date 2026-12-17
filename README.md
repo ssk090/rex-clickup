@@ -1,5 +1,7 @@
 # ClickUp for Rex
 
+![The rex-clickup board: the ticket list on the left, the selected ticket on the right](docs/board.png)
+
 Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www.superlogical.com/rex) command palette. The task moves to In Progress and a window opens for it, named after it.
 
 | In the command palette | Action | What it does |
@@ -30,7 +32,7 @@ Add this to `~/.config/rex/init.lua`:
 require("plugins.clickup").setup()
 ```
 
-Reload, then run **ClickUp: Set API Key** from the command palette:
+The board needs `fzf`, `jq` and `python3` on your PATH. Reload, then run **ClickUp: Set API Key** from the command palette, and **ClickUp: Browse All Tasks** to open the board:
 
 ```sh
 rex config reload
