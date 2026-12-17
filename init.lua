@@ -20,7 +20,8 @@ local KEYCHAIN_ITEM = "clickup-api-key"
 local config = {
   team = false,         -- a workspace id, or false to use yours (asked if you have several)
   statuses = false,     -- list only tasks in these status names, or false for every open one
-  limit = 50,           -- how many tasks to list at most
+  limit = 50,           -- how many of your tasks to list at most
+  all_limit = 500,      -- how many tasks "Browse" lists at most, across every space
   start = true,         -- move a picked task to In Progress
   dir = false,          -- folder the task's window opens in
   command = false,      -- typed into the window and run
@@ -122,6 +123,42 @@ local function request(path, body, key)
   return reply
 end
 
+-- Sends many GET requests at once and returns the decoded answers in order.
+-- ClickUp takes seconds per request and an action has 30 seconds, so a long
+-- walk has to run in parallel. The key still goes in on standard input, and
+-- curl reads it from a pipe, so it is not in the process list or on disk.
+local SCRIPT = [[
+read -r AUTH
+dir=$(mktemp -d) || exit 1
+i=0
+for url in "$@"; do
+  i=$((i+1))
+  curl -s --globoff --max-time 25 --config <(printf 'header = "Authorization: %s"\n' "$AUTH") -o "$dir/$i" "$url" &
+done
+wait
+for j in $(seq 1 $i); do cat "$dir/$j" 2>/dev/null; printf '\n\036\n'; done
+rm -rf "$dir"
+]]
+
+local function request_many(paths)
+  if #paths == 0 then return {} end
+  local args = { "/bin/bash", "-c", SCRIPT, "_" }
+  for _, path in ipairs(paths) do args[#args + 1] = API .. path end
+
+  local secret = api_key():gsub('[\\"]', "\\%0")
+  local r, run_err = rex.exec(args, { stdin = secret .. "\n", timeout = 28 })
+  if not r then fail("curl could not run: " .. tostring(run_err)) end
+
+  local replies = {}
+  for chunk in r.stdout:gmatch("([^\030]*)\030") do
+    local reply = rex.json.decode(trim(chunk))
+    if type(reply) ~= "table" then fail("an answer from ClickUp was not JSON (too many requests at once?)") end
+    if reply.err then fail(tostring(reply.err)) end
+    replies[#replies + 1] = reply
+  end
+  return replies
+end
+
 -- A Date such as "2026-12-09" from ClickUp's millisecond timestamp string.
 local function day(ms)
   local n = tonumber(ms)
@@ -152,6 +189,13 @@ local function task_from(node)
     state = status.status or "",
     state_type = status.type or "",
     list = (node.list or {}).id,
+    list_name = (node.list or {}).name or "",
+    space = (node.space or {}).id,
+    assignees = (function()
+      local names = {}
+      for _, a in ipairs(node.assignees or {}) do names[#names + 1] = a.username or a.email or "" end
+      return table.concat(names, ", ")
+    end)(),
   }
 end
 
@@ -184,30 +228,77 @@ local function user_id()
   return me
 end
 
---- Your assigned tasks that are not done, most recently updated first.
-function M.tasks()
-  local query = { "assignees%5B%5D=" .. user_id(), "order_by=updated", "subtasks=true", "include_closed=false" }
+-- Fetches the pages of a task query together, drops done and closed tasks and
+-- keeps `limit` of them. ClickUp pages hold 100 tasks, and one more page is
+-- asked for because done tasks still take room in a page.
+local function collect(base, query, limit)
+  local paths = {}
+  for page = 0, math.ceil(limit / 100) do paths[#paths + 1] = base .. "page=" .. page .. "&" .. query end
+
+  local list = {}
+  for _, reply in ipairs(request_many(paths)) do
+    for _, node in ipairs(reply.tasks or {}) do
+      local task = task_from(node)
+      if task.state_type ~= "done" and task.state_type ~= "closed" and #list < limit then
+        list[#list + 1] = task
+      end
+    end
+  end
+  return list
+end
+
+--- Open tasks, most recently updated first. Yours only, or with `all` every
+--- task in the workspace, whatever space it is in.
+function M.tasks(all)
+  local limit = all and config.all_limit or config.limit
+  local query = { "order_by=updated", "subtasks=true", "include_closed=false" }
+  if not all then table.insert(query, 1, "assignees%5B%5D=" .. user_id()) end
   if type(config.statuses) == "table" then
     for _, s in ipairs(config.statuses) do
       query[#query + 1] = "statuses%5B%5D=" .. s:gsub("[^%w]", function(c) return string.format("%%%02X", c:byte()) end)
     end
   end
 
-  local list = {}
-  local page = 0
-  while #list < config.limit do
-    local nodes = request("/team/" .. team_id() .. "/task?page=" .. page .. "&" .. table.concat(query, "&")).tasks or {}
-    for _, node in ipairs(nodes) do
-      local task = task_from(node)
-      if task.state_type ~= "done" and task.state_type ~= "closed" and #list < config.limit then
-        list[#list + 1] = task
+  return collect("/team/" .. team_id() .. "/task?", table.concat(query, "&"), limit)
+end
+
+--- Open tasks of one list, most recently updated first.
+function M.list_tasks(list_id)
+  return collect("/list/" .. list_id .. "/task?", "order_by=updated&subtasks=true&include_closed=false", config.all_limit)
+end
+
+--- Every list of the workspace as { id, path } with path "Space / Folder / List".
+function M.lists()
+  local spaces = request("/team/" .. team_id() .. "/space?archived=false").spaces or {}
+  local paths = {}
+  for _, sp in ipairs(spaces) do
+    paths[#paths + 1] = "/space/" .. sp.id .. "/folder?archived=false"
+    paths[#paths + 1] = "/space/" .. sp.id .. "/list?archived=false"
+  end
+  local replies = request_many(paths)
+
+  local out = {}
+  for i, sp in ipairs(spaces) do
+    for _, f in ipairs(replies[2 * i - 1].folders or {}) do
+      for _, l in ipairs(f.lists or {}) do
+        out[#out + 1] = { id = l.id, path = sp.name .. " / " .. f.name .. " / " .. l.name }
       end
     end
-    -- ClickUp pages hold 100 tasks. A shorter page is the last one.
-    if #nodes < 100 then break end
-    page = page + 1
+    for _, l in ipairs(replies[2 * i].lists or {}) do
+      out[#out + 1] = { id = l.id, path = sp.name .. " / " .. l.name }
+    end
   end
-  return list
+  return out
+end
+
+-- Space names by id, for the list. A failure only costs the names.
+local function space_names()
+  local ok, reply = pcall(request, "/team/" .. team_id() .. "/space?archived=false")
+  local names = {}
+  if ok then
+    for _, sp in ipairs(reply.spaces or {}) do names[sp.id] = sp.name end
+  end
+  return names
 end
 
 --- One task, by its id, such as "86abc123" or a custom id such as "ENG-12".
@@ -333,17 +424,19 @@ end
 -- The command palette
 ---------------------------------------------------------------------------
 
-local function second_line(task)
-  local parts = { task.state }
+local function second_line(task, spaces)
+  local parts = {}
+  if spaces then parts[#parts + 1] = (spaces[task.space] or "") .. (task.list_name ~= "" and (" / " .. task.list_name) or "") end
+  parts[#parts + 1] = task.state
+  if spaces and task.assignees ~= "" then parts[#parts + 1] = task.assignees end
   if task.priority ~= "" then parts[#parts + 1] = task.priority end
   if task.updated ~= "" then parts[#parts + 1] = task.updated end
   return table.concat(parts, " · ")
 end
 
 -- Shows your tasks and returns the ones chosen, or nil if you backed out.
-local function choose(title, multiple)
-  local tasks = M.tasks()
-  if #tasks == 0 then fail("you have no tasks to show") end
+local function choose(title, multiple, tasks, spaces)
+  if #tasks == 0 then fail("there are no tasks to show") end
 
   local items, by_id = {}, {}
   for _, task in ipairs(tasks) do
@@ -351,7 +444,7 @@ local function choose(title, multiple)
     items[#items + 1] = {
       id = task.api_id,
       title = task.id .. " · " .. task.title,
-      subtitle = second_line(task),
+      subtitle = second_line(task, spaces),
       icon = "tag",
     }
   end
@@ -405,7 +498,7 @@ local function define_actions()
       if args.id then
         chosen = { M.task(args.id) }
       else
-        chosen = choose("Start a ClickUp task", true)
+        chosen = choose("Start a ClickUp task", true, M.tasks())
       end
       if not chosen then return end
 
@@ -416,6 +509,58 @@ local function define_actions()
         started[#started + 1] = task.id
       end
       return { started = started }
+    end,
+  }
+
+  rex.action{
+    name        = "clickup_browse",
+    title       = "ClickUp: Browse All Tasks",
+    description = "Pick a space / folder / list (or everything), then its open tasks, whoever they are assigned to. Each pick gets its own window.",
+    category    = "ClickUp",
+    keywords    = "clickup task ticket space list all browse",
+    run         = function(ctx)
+      local lists = M.lists()
+      local items = { { id = "all", title = "Everything", subtitle = "every open task in every space", icon = "globe" } }
+      for _, l in ipairs(lists) do items[#items + 1] = { id = l.id, title = l.path, icon = "folder" } end
+      local scope = rex.ui.pick{ title = "Which list?", placeholder = "Filter spaces, folders and lists", items = items }
+      if scope == nil then return end
+
+      local chosen
+      if scope == "all" then
+        chosen = choose("ClickUp tasks in every space", true, M.tasks(true), space_names())
+      else
+        chosen = choose("ClickUp tasks", true, M.list_tasks(scope))
+      end
+      if not chosen then return end
+
+      local opened = {}
+      for _, task in ipairs(chosen) do
+        if config.on_pick then config.on_pick(task, ctx) else M.open(task, ctx) end
+        opened[#opened + 1] = task.id
+      end
+      return { opened = opened }
+    end,
+  }
+
+  rex.action{
+    name        = "clickup_status",
+    title       = "ClickUp: Change a Task's Status",
+    description = "Pick one of your tasks, then a status from its list. The task is moved when you pick.",
+    category    = "ClickUp",
+    keywords    = "clickup task status move transition",
+    run         = function()
+      local task = (choose("Change the status of", false, M.tasks()) or {})[1]
+      if not task then return end
+
+      local items = {}
+      for _, st in ipairs(request("/list/" .. task.list).statuses or {}) do
+        items[#items + 1] = { id = st.status, title = st.status, detail = st.type, icon = "tag" }
+      end
+      local status = rex.ui.pick{ title = task.id .. " is " .. task.state .. ". Move to", items = items }
+      if status == nil then return end
+
+      request("/task/" .. task.api_id, { status = status })
+      return { task = task.id, status = status }
     end,
   }
 
@@ -431,7 +576,7 @@ local function define_actions()
       if args.id then
         task = M.task(args.id)
       else
-        task = (choose("Open a ClickUp task", false) or {})[1]
+        task = (choose("Open a ClickUp task", false, M.tasks()) or {})[1]
       end
       if not task then return end
 
