@@ -6,6 +6,8 @@ Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www
 | --- | --- | --- |
 | ClickUp: Set API Key | `clickup_setup` | Asks for your personal API token, checks it with ClickUp, and stores it in the macOS Keychain. |
 | ClickUp: Start a Task | `clickup_start` | Lists the tasks assigned to you that are not done. Tick one or several. Each one moves to In Progress and gets its own window. |
+| ClickUp: Browse All Tasks | `clickup_browse` | Lists every space / folder / list in the workspace (type to filter), plus "Everything". Pick one, then tick tasks from it, whoever they are assigned to. Each gets its own window. |
+| ClickUp: Change a Task's Status | `clickup_status` | Pick one of your tasks, then one of its list's statuses. The task moves when you pick. |
 | ClickUp: Open a Task in the Browser | `clickup_open` | Lists the same tasks and opens the one you pick on clickup.com. |
 
 Both task actions take a task id, so they also work from a terminal or a script without the list:
@@ -67,7 +69,8 @@ Every option is optional.
 | --- | --- | --- |
 | `team` | your workspace | A workspace id. Without it, your only workspace is used, and you are asked if you have several. |
 | `statuses` | every open one | Only list tasks in these status names, such as `{ "to do", "in progress" }`. Done and closed tasks are never listed. |
-| `limit` | `50` | How many tasks to list at most. The most recently updated come first. |
+| `all_limit` | `500` | How many tasks Browse lists at most, across every space. |
+| `limit` | `50` | How many of your tasks to list at most. The most recently updated come first. |
 | `start` | `true` | Move a picked task to In Progress. More exactly: a task in an open status moves to its list's status named In Progress, or else the list's first custom status. One that is already started or done is left alone. `false` changes nothing in ClickUp. |
 | `dir` | Rex's own | The folder the task's window opens in. `~` works. |
 | `command` | none | Text typed into the new window and run. See below. |
@@ -116,7 +119,7 @@ A task is a table with `id`, `api_id`, `title`, `url`, `branch`, `description`, 
 
 ## What it reads, writes and runs
 
-- It sends requests to `api.clickup.com` with your token. It reads your user, workspaces, assigned tasks and list statuses. With `start` on, it changes the status of a task you picked. It writes nothing else to ClickUp.
+- It sends requests to `api.clickup.com` with your token. It reads your user, workspaces, spaces, folders, lists, tasks and list statuses. With `start` on, or when you use Change a Task's Status, it changes the status of a task you picked. It writes nothing else to ClickUp.
 - It runs `curl`, the `key_command` you gave it, `security` to read or write the Keychain item on a Mac, and `open` or `xdg-open` for a link.
 - It types `command` into the window it opens.
 
@@ -125,6 +128,8 @@ These run on the machine your configuration file is on.
 ## Where it works
 
 macOS with Rex. Only the Keychain parts are Mac specific: on Linux use `key_command` or `CLICKUP_API_KEY`. Not tested on Linux.
+
+Browse sends its requests in parallel through `bash` and `curl`, because ClickUp answers in seconds and an action has 30. The token still goes in on standard input.
 
 ## Test
 
