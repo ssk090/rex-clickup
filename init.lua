@@ -149,8 +149,14 @@ local function request_many(paths)
   local r, run_err = rex.exec(args, { stdin = secret .. "\n", timeout = 28 })
   if not r then fail("curl could not run: " .. tostring(run_err)) end
 
-  local replies = {}
-  for chunk in r.stdout:gmatch("([^\030]*)\030") do
+  -- The answers are split with a plain find, not a pattern: Rex's Lua refuses
+  -- a pattern match longer than about 1 MB, and one page of 100 tasks can exceed that.
+  local replies, pos = {}, 1
+  while true do
+    local sep = r.stdout:find("\030", pos, true)
+    if not sep then break end
+    local chunk = r.stdout:sub(pos, sep - 1)
+    pos = sep + 1
     local reply = rex.json.decode(trim(chunk))
     if type(reply) ~= "table" then fail("an answer from ClickUp was not JSON (too many requests at once?)") end
     if reply.err then fail(tostring(reply.err)) end
