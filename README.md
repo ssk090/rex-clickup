@@ -9,7 +9,7 @@ Pick one of your [ClickUp](https://clickup.com) tasks from the [Rex](https://www
 | --- | --- | --- |
 | ClickUp: Set API Key | `clickup_setup` | Asks for your personal API token, checks it with ClickUp, and stores it in the macOS Keychain. |
 | ClickUp: Start a Task | `clickup_start` | Lists the tasks assigned to you that are not done. Tick one or several. Each one moves to In Progress and gets its own window. |
-| ClickUp: Browse All Tasks | `clickup_browse` | Opens a side pane in the terminal listing every open task in every space, whoever it is assigned to. Type to filter. Enter shows the task (details and description) in the same pane, `q` goes back, `ctrl-o` opens it on clickup.com, `ctrl-s` starts them (In Progress plus a window each), `ctrl-r` reloads, `esc` closes. Needs `fzf` and `jq`. |
+| ClickUp: Browse All Tasks | `clickup_browse` | Opens a side pane in the terminal listing every open task in every space (or in `spaces` and `folders`), whoever it is assigned to. Type to filter. Enter shows the task (details and description) in the same pane, `q` goes back, `ctrl-o` opens it on clickup.com, `ctrl-s` starts them (In Progress plus a window each), `ctrl-r` reloads, `esc` closes. Needs `fzf` and `jq`. |
 | ClickUp: Browse All Tasks (Palette) | `clickup_palette` | The same list in the command palette. Each pick gets its own window. |
 | ClickUp: Change a Task's Status | `clickup_status` | Pick one of your tasks, then one of its list's statuses. The task moves when you pick. |
 | ClickUp: Open a Task in the Browser | `clickup_open` | Lists the same tasks and opens the one you pick on clickup.com. |
@@ -73,6 +73,8 @@ Every option is optional.
 | --- | --- | --- |
 | `team` | your workspace | A workspace id. Without it, your only workspace is used, and you are asked if you have several. |
 | `statuses` | every open one | Only list tasks in these status names, such as `{ "to do", "in progress" }`. Done and closed tasks are never listed. |
+| `spaces` | every space | Only list tasks in these spaces, by id, such as `{ "90120000000" }`. |
+| `folders` | every folder | Only list tasks in these folders, by id. Given with `spaces`, a task has to be in both. |
 | `all_limit` | `500` | How many tasks Browse lists at most, across every space. |
 | `limit` | `50` | How many of your tasks to list at most. The most recently updated come first. |
 | `start` | `true` | Move a picked task to In Progress. More exactly: a task in an open status moves to its list's status named In Progress, or else the list's first custom status. One that is already started or done is left alone. `false` changes nothing in ClickUp. |
@@ -81,6 +83,18 @@ Every option is optional.
 | `bind` | none | A key for ClickUp: Start a Task, such as `"cmd+shift+k"`. |
 | `key_command` | none | A command that prints the API token, as a list. |
 | `on_pick` | none | A function called with each picked task, in place of opening a window. See below. |
+
+### Only some spaces or folders
+
+When one workspace holds several products, `spaces` and `folders` keep the tasks to yours. They apply to every action that lists tasks, Browse included.
+
+```lua
+require("plugins.clickup").setup{
+  folders = { "90121234567", "90127654321" },
+}
+```
+
+An id is the number after `/s/` in a space's link, or after `/f/` in a folder's. Give ids as strings. Lua writes a long number rounded, such as `1.5e+15`.
 
 ### A command for each task
 

@@ -20,6 +20,8 @@ local KEYCHAIN_ITEM = "clickup-api-key"
 local config = {
   team = false,         -- a workspace id, or false to use yours (asked if you have several)
   statuses = false,     -- list only tasks in these status names, or false for every open one
+  spaces = false,       -- list only tasks in these space ids, or false for every space
+  folders = false,      -- list only tasks in these folder ids, or false for every folder
   limit = 50,           -- how many of your tasks to list at most
   all_limit = 500,      -- how many tasks "Browse" lists at most, across every space
   start = true,         -- move a picked task to In Progress
@@ -258,6 +260,9 @@ function M.tasks(all)
       query[#query + 1] = "statuses%5B%5D=" .. s:gsub("[^%w]", function(c) return string.format("%%%02X", c:byte()) end)
     end
   end
+  -- The ids were checked in setup. ClickUp's API calls a folder a project.
+  for _, id in ipairs(config.spaces or {}) do query[#query + 1] = "space_ids%5B%5D=" .. id end
+  for _, id in ipairs(config.folders or {}) do query[#query + 1] = "project_ids%5B%5D=" .. id end
 
   return collect("/team/" .. team_id() .. "/task?", table.concat(query, "&"), limit)
 end
@@ -645,6 +650,17 @@ function M.setup(opts)
 
   if config.statuses and type(config.statuses) ~= "table" then
     error('clickup: statuses must be a list such as { "to do", "in progress" }', 0)
+  end
+  -- Ids are strings: Lua writes a long number rounded, such as 1.5e+15.
+  for _, name in ipairs({ "spaces", "folders" }) do
+    local ids = config[name]
+    if ids then
+      local ok = type(ids) == "table"
+      for _, id in ipairs(ok and ids or {}) do
+        if type(id) ~= "string" or not id:match("^%d+$") then ok = false end
+      end
+      if not ok then error("clickup: " .. name .. ' must be a list of ids as strings, such as { "90120000000" }', 0) end
+    end
   end
   if config.key_command and type(config.key_command) ~= "table" then
     error('clickup: key_command must be a list such as { "pass", "show", "clickup" }', 0)
