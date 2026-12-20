@@ -33,4 +33,12 @@ assert(#t >= 1 and t[1].branch == "CU-abc_fix-the-log-in-page", t[1] and t[1].br
 assert(t[1].updated == "2023-11-14")
 local s, moved = M.start(t[1]); assert(s == "in progress" and moved)
 assert(calls[#calls]:find("/task/abc$"))
+M.setup{ spaces = { "11" }, folders = { "22", "33" } }
+M.tasks()
+assert(calls[#calls]:find("&space_ids%5B%5D=11&project_ids%5B%5D=22&project_ids%5B%5D=33", 1, true), calls[#calls])
+-- A failed setup keeps the value it refused, so each case clears the one before.
+assert(not pcall(M.setup, { spaces = { "1&x=2" } }), "an id is digits only")
+assert(not pcall(M.setup, { spaces = "11" }), "spaces is a list")
+assert(not pcall(M.setup, { spaces = false, folders = { 1500630000004054 } }), "a numeric id is refused")
+assert(pcall(M.setup, { folders = false }), "with both cleared, setup passes")
 print("ok")
